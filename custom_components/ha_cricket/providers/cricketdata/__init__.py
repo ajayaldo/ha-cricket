@@ -65,9 +65,11 @@ class CricketDataProvider(CricketProvider):
         if payload.get("status") == "success":
             return payload.get("data")
         reason = str(payload.get("reason") or "no reason given")
-        if self._api_key:
-            reason = reason.replace(self._api_key, "your key")
         lowered = reason.lower()
+        if self._api_key:
+            # Judge the reason without the key, which may contain any word.
+            lowered = reason.replace(self._api_key, "").lower()
+            reason = reason.replace(self._api_key, "your key")
         if "limit" in lowered or "exceed" in lowered or "block" in lowered:
             raise ProviderError(
                 f"CricketData's daily limit is used up: {reason}",

@@ -111,3 +111,20 @@ def test_current_innings_when_the_feed_does_not_say_who_is_batting():
     assert current("426", "173/8 (57 ov)").runs == 173
     assert current("204/4 (20/20 ov)", "10/0 (1/20 ov)") is None
     assert current("", "") is None
+
+
+def test_run_rate_is_unknown_without_overs():
+    assert Innings(426, 10).run_rate is None
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"status": "abandoned"},  # A state we don't know
+        {"date": "2026-12-29T14:00:00"},  # No time zone
+    ],
+)
+def test_match_that_makes_no_sense_is_skipped(change):
+    good = event("1", "A", "B")
+    bad = event("2", "C", "D") | change
+    assert [m.id for m in parse_matches(payload(X=[bad, good]))] == ["1"]

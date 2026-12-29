@@ -1,5 +1,7 @@
 """Test the integration inside Home Assistant."""
 
+from datetime import timedelta
+
 from homeassistant.config_entries import SOURCE_USER, ConfigEntryState
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr
@@ -10,6 +12,8 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.ha_cricket.const import DOMAIN
 from custom_components.ha_cricket.providers.espn import EspnProvider
+
+from .conftest import CURRENT, FIXTURES, NOW, URL, event, payload, serve
 
 
 async def _setup(hass, **options):
@@ -147,3 +151,93 @@ async def test_changing_options_removes_old_devices(hass, feed):
     assert hass.states.get("sensor.india_score") is None
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert entry.state is ConfigEntryState.NOT_LOADED
+
+
+async def test_single_match(hass, feed):
+    await _setup(hass, matches=["100"])
+    score = hass.states.get("sensor.india_v_australia_score")
+    assert score.state == "India 77/5 (7.5/20 ov)"
+    # It has no next match and no calendar, unlike a team.
+    assert hass.states.get("sensor.india_v_australia_next_match") is None
+    assert hass.states.get("calendar.india_v_australia_fixtures") is None
+
+
+async def test_followed_match_that_is_no_longer_listed(hass, feed):
+    await _setup(hass, matches=["999"])
+    assert hass.states.get("sensor.match_999_score").state == "unknown"
+    assert hass.states.get("sensor.cricket_next_match").state == "unknown"
+
+
+async def test_options_need_a_choice(hass, feed):
+    entry = await _setup(hass, teams=["India"])
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    nothing = {"all_matches": False, "competitions": [], "teams": [" "], "matches": []}
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], nothing)
+    assert flow["type"] is FlowResultType.FORM
+    assert flow["errors"] == {"base": "nothing_selected"}
+    assert entry.options == {"teams": ["India"]}
+
+
+async def test_options_while_the_feed_is_down(hass, feed):
+    feed.clear_requests()
+    feed.get(URL, status=503)
+    entry = await _setup(hass, teams=["India"])
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    assert flow["type"] is FlowResultType.ABORT
+    assert flow["reason"] == "cannot_connect"
+    # The matches are read again once the feed is back.
+    serve(feed, CURRENT)
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    assert flow["type"] is FlowResultType.FORM
+
+
+async def test_reconfigure_with_the_same_source_keeps_matches(hass, feed):
+    entry = await _setup(hass, matches=["100"])
+    flow = await entry.start_reconfigure_flow(hass)
+    done = await hass.config_entries.flow.async_configure(
+        flow["flow_id"], {"source": "espn"}
+    )
+    assert done["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+    assert entry.options["matches"] == ["100"]
+
+
+async def test_scores_work_without_fixtures(hass, feed, freezer, caplog):
+    def serve_without_fixtures():
+        feed.clear_requests()
+        for day in range(20):
+            date = (NOW + timedelta(days=day)).strftime("%Y%m%d")
+            feed.get(URL, params={"dates": date}, status=503)
+        # The mock ignores extra parameters, so the undated request comes last.
+        feed.get(URL, json=CURRENT)
+
+    async def tick(interval):
+        freezer.tick(interval)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    serve_without_fixtures()
+    await _setup(hass, all_matches=True)
+    assert "Could not refresh cricket fixtures" in caplog.text
+    assert hass.states.get("sensor.cricket_live_matches").state == "2"
+    assert hass.states.get("sensor.cricket_upcoming_matches").state == "0"
+    # Fixtures are tried again soon, not after the usual six hours.
+    serve(feed, CURRENT, FIXTURES)
+    await tick(EspnProvider.idle_interval + timedelta(seconds=10))
+    assert hass.states.get("sensor.cricket_upcoming_matches").state == "2"
+    # Later failures keep the fixtures already known.
+    caplog.clear()
+    serve_without_fixtures()
+    await tick(EspnProvider.fixtures_interval + timedelta(seconds=10))
+    assert "Could not refresh cricket fixtures" in caplog.text
+    assert hass.states.get("sensor.cricket_upcoming_matches").state == "2"
+
+
+async def test_results_show_the_latest_first(hass, feed):
+    old = event("1", "A", "B", hours=-50, status="post")
+    new = event("2", "C", "D", hours=-5, status="post")
+    serve(feed, payload(X=[old, new]))
+    await _setup(hass, all_matches=True)
+    results = hass.states.get("sensor.cricket_recent_results").attributes["matches"]
+    assert [m["match_id"] for m in results] == ["2", "1"]

@@ -198,3 +198,36 @@ async def test_internationals_are_listed_first(hass, feed):
     await _setup(hass, all_matches=True)
     live = hass.states.get("sensor.cricket_live_matches").attributes["matches"]
     assert [m["match"] for m in live] == ["India v Australia", "Club A v Club B"]
+
+
+async def test_alerts_reach_only_the_entities_they_are_about(hass, feed, freezer):
+    def scores(india, titans):
+        return payload(
+            Test_League=[
+                event("100", "India", "Australia", status="in", scores=(india, ""))
+            ],
+            Other_Cup=[
+                event("102", "Boland", "Titans", status="in", scores=("", titans))
+            ],
+        )
+
+    serve(feed, scores("77/5 (7.5/20 ov)", "20/6 (5 ov)"))
+    await _setup(hass, teams=["India"], competitions=["Other Cup"], matches=["100"])
+    alerts = {
+        name: f"event.{name}_alerts"
+        for name in ("cricket", "india", "other_cup", "india_v_australia")
+    }
+    assert {hass.states.get(e).state for e in alerts.values()} == {"unknown"}
+
+    serve(feed, scores("80/6 (8/20 ov)", "20/6 (5 ov)"))
+    freezer.tick(130)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get(alerts["other_cup"]).state == "unknown"
+    for name in ("cricket", "india", "india_v_australia"):
+        attributes = hass.states.get(alerts[name]).attributes
+        assert attributes["event_type"] == "wicket"
+        assert attributes["match_id"] == "100"
+        assert attributes["batting_team"] == "India"
+        assert (attributes["runs"], attributes["wickets"]) == (80, 6)
+        assert attributes["wickets_fallen"] == 1

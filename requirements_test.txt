@@ -1,3 +1,4 @@
 pytest-homeassistant-custom-component==0.13.375
 ruff
 habluetooth==7.1.2  # the version Home Assistant 2026.10 pins; the test plugin leaves it open
+home-assistant-frontend==20260930.5  # the version Home Assistant 2026.10 pins; the test plugin leaves it out
