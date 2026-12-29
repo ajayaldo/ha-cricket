@@ -1,0 +1,48 @@
+name: Report a problem
+description: Something is wrong, missing or out of date
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Issues are public. Please don't include API keys, addresses or anything
+        else private.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened, and what did you expect?
+      description: For a wrong score, name the match and say when you saw it.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: HA Cricket version
+      description: Shown under Settings > Devices & services > HA Cricket.
+    validations:
+      required: true
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+      description: Shown under Settings > About.
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Data source
+      options:
+        - ESPN
+        - CricketData
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Log, diagnostics or screenshots
+      description: >-
+        The menu on the HA Cricket integration has "Enable debug logging" and
+        "Download diagnostics". Diagnostics leave out your key, but look
+        through them before you attach them.

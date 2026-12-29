@@ -1,0 +1,11 @@
+name: Suggest an idea
+description: A feature, a competition or another data source
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to do?
+      description: Say what you're trying to achieve. How it should work is optional.
+    validations:
+      required: true

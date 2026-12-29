@@ -1,0 +1,149 @@
+{
+  "config": {
+    "step": {
+      "follow": {
+        "title": "What do you want to follow?",
+        "description": "Choose every match, or any mix of competitions, teams and single matches. You can change this later.",
+        "data": {
+          "all_matches": "All matches",
+          "competitions": "Competitions",
+          "teams": "Teams",
+          "matches": "Single matches"
+        },
+        "data_description": {
+          "all_matches": "Counts and lists every match from your data source. Teams you choose below still get their own sensors.",
+          "competitions": "Lists competitions with matches in the next two weeks. You can also type a name exactly as your data source shows it.",
+          "teams": "Each team gets sensors for its score, status and next match. You can also type a name exactly as your data source shows it.",
+          "matches": "Matches in progress or starting in the next 14 days."
+        }
+      },
+      "user": {
+        "title": "Where should scores come from?",
+        "description": "You can change this later.",
+        "data": {
+          "source": "Data source"
+        }
+      },
+      "reconfigure": {
+        "title": "Change the data source",
+        "description": "What you follow is kept, except single matches, because each source numbers them differently. Team and competition names can also differ.",
+        "data": {
+          "source": "Data source"
+        }
+      },
+      "api_key": {
+        "title": "Enter your CricketData key",
+        "description": "Sign up for a free key at {url}. The free plan allows 100 requests a day, so scores update about every 10 to 15 minutes.",
+        "data": {
+          "api_key": "API key"
+        }
+      }
+    },
+    "error": {
+      "nothing_selected": "Choose at least one thing to follow.",
+      "cannot_connect": "This source can't be reached right now, or its daily limit is used up. Try again later or choose another.",
+      "invalid_auth": "CricketData didn't accept this key."
+    },
+    "abort": {
+      "reauth_successful": "The new key works.",
+      "reconfigure_successful": "The data source has been changed."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "What do you want to follow?",
+        "description": "Choose every match, or any mix of competitions, teams and single matches. You can change this later.",
+        "data": {
+          "all_matches": "All matches",
+          "competitions": "Competitions",
+          "teams": "Teams",
+          "matches": "Single matches"
+        },
+        "data_description": {
+          "all_matches": "Counts and lists every match from your data source. Teams you choose below still get their own sensors.",
+          "competitions": "Lists competitions with matches in the next two weeks. You can also type a name exactly as your data source shows it.",
+          "teams": "Each team gets sensors for its score, status and next match. You can also type a name exactly as your data source shows it.",
+          "matches": "Matches in progress or starting in the next 14 days."
+        }
+      }
+    },
+    "error": {
+      "nothing_selected": "Choose at least one thing to follow."
+    },
+    "abort": {
+      "cannot_connect": "The cricket feed can't be reached right now. Try again later."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "live_matches": {
+        "name": "Live matches",
+        "unit_of_measurement": "matches"
+      },
+      "upcoming_matches": {
+        "name": "Upcoming matches",
+        "unit_of_measurement": "matches"
+      },
+      "recent_results": {
+        "name": "Recent results",
+        "unit_of_measurement": "matches"
+      },
+      "next_match": {
+        "name": "Next match"
+      },
+      "score": {
+        "name": "Score"
+      },
+      "status": {
+        "name": "Status",
+        "state": {
+          "scheduled": "Scheduled",
+          "live": "Live",
+          "break": "Break",
+          "stumps": "Stumps",
+          "finished": "Finished"
+        }
+      },
+      "runs": {
+        "name": "Runs"
+      },
+      "wickets": {
+        "name": "Wickets"
+      },
+      "overs": {
+        "name": "Overs"
+      },
+      "run_rate": {
+        "name": "Run rate"
+      }
+    },
+    "event": {
+      "alerts": {
+        "name": "Alerts",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "match_start": "Match started",
+              "wicket": "Wicket",
+              "result": "Result"
+            }
+          }
+        }
+      }
+    },
+    "calendar": {
+      "fixtures": {
+        "name": "Fixtures"
+      }
+    }
+  },
+  "selector": {
+    "source": {
+      "options": {
+        "espn": "ESPN: fast and broad, no sign-up, but unofficial",
+        "cricketdata": "CricketData (beta): needs your own free key, slower updates"
+      }
+    }
+  }
+}

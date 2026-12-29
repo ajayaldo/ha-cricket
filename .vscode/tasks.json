@@ -1,0 +1,33 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Start Home Assistant",
+      "detail": "Starts it, or restarts it to load code changes",
+      "type": "shell",
+      "command": "./dev/run.sh start",
+      "problemMatcher": []
+    },
+    {
+      "label": "Stop Home Assistant",
+      "type": "shell",
+      "command": "./dev/run.sh stop",
+      "presentation": { "reveal": "silent" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Show Home Assistant log",
+      "type": "shell",
+      "command": "./dev/run.sh logs",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Reset Home Assistant",
+      "detail": "Deletes the development account, settings and history",
+      "type": "shell",
+      "command": "./dev/run.sh reset",
+      "problemMatcher": []
+    }
+  ]
+}

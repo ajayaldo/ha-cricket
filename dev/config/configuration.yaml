@@ -1,0 +1,17 @@
+# Settings for the development Home Assistant. Everything else that appears in
+# this folder is created by Home Assistant and ignored by git.
+frontend:
+config:
+history:
+logbook:
+
+automation: !include automations.yaml
+script: !include scripts.yaml
+
+# Lets VS Code attach its debugger.
+debugpy:
+
+logger:
+  default: warning
+  logs:
+    custom_components.ha_cricket: debug

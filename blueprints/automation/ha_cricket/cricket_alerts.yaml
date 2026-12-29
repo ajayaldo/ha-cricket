@@ -1,0 +1,66 @@
+blueprint:
+  name: Cricket alerts
+  description: >-
+    Do something when a followed match starts, a wicket falls or a match ends.
+    Use {{ message }} in your action for ready-made text, such as
+    "Wicket! Australia 233/5 (79.1 ov)".
+  domain: automation
+  source_url: https://github.com/ajayaldo/ha-cricket/blob/main/blueprints/automation/ha_cricket/cricket_alerts.yaml
+  homeassistant:
+    min_version: 2026.10.0
+  input:
+    alerts:
+      name: Alerts from
+      description: Choose the Alerts entity of a team, competition or match, or of Cricket for everything you follow.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - integration: ha_cricket
+              domain: event
+    alert_types:
+      name: Tell me about
+      default: [match_start, wicket, result]
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: Match started
+              value: match_start
+            - label: Wickets
+              value: wicket
+            - label: Results
+              value: result
+    actions:
+      name: What to do
+      description: Shows a notification in Home Assistant unless you change it, for example to notify your phone.
+      default:
+        - action: persistent_notification.create
+          data:
+            title: "{{ match }}"
+            message: "{{ message }}"
+      selector:
+        action:
+
+mode: queued
+max: 50
+
+triggers:
+  - trigger: state
+    entity_id: !input alerts
+
+conditions:
+  # Ignore restarts and the feed coming back, which repeat the last alert.
+  - condition: template
+    value_template: >-
+      {{ trigger.from_state is not none and trigger.to_state is not none
+         and trigger.from_state.state != 'unavailable'
+         and trigger.to_state.state not in ['unavailable', 'unknown']
+         and trigger.to_state.attributes.event_type in alert_types }}
+
+variables:
+  alert_types: !input alert_types
+  message: "{{ trigger.to_state.attributes.message }}"
+  match: "{{ trigger.to_state.attributes.match }}"
+
+actions: !input actions

@@ -1,0 +1,46 @@
+{
+  "entity": {
+    "sensor": {
+      "live_matches": {
+        "default": "mdi:cricket"
+      },
+      "upcoming_matches": {
+        "default": "mdi:calendar-clock"
+      },
+      "recent_results": {
+        "default": "mdi:trophy"
+      },
+      "next_match": {
+        "default": "mdi:calendar-star"
+      },
+      "score": {
+        "default": "mdi:scoreboard"
+      },
+      "status": {
+        "default": "mdi:information-outline"
+      },
+      "runs": {
+        "default": "mdi:counter"
+      },
+      "wickets": {
+        "default": "mdi:cricket"
+      },
+      "overs": {
+        "default": "mdi:circle-multiple-outline"
+      },
+      "run_rate": {
+        "default": "mdi:speedometer"
+      }
+    },
+    "event": {
+      "alerts": {
+        "default": "mdi:cricket"
+      }
+    },
+    "calendar": {
+      "fixtures": {
+        "default": "mdi:calendar-star"
+      }
+    }
+  }
+}

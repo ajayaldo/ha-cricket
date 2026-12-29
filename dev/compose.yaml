@@ -1,0 +1,23 @@
+# A throwaway Home Assistant for developing HA Cricket. Start it with dev/run.sh.
+name: ha-cricket-dev
+
+services:
+  homeassistant:
+    image: homeassistant/home-assistant:2026.12.2
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    ports:
+      # Reachable from this computer only.
+      - "127.0.0.1:8123:8123"
+      - "127.0.0.1:5678:5678"
+    volumes:
+      - ./config:/config
+      - ../custom_components:/config/custom_components:ro
+      - ../blueprints/automation/ha_cricket:/config/blueprints/automation/ha_cricket:ro
+    healthcheck:
+      # Port 5678 is the debugger. Look it up instead of connecting, because a
+      # connection would be taken for a debugger attaching.
+      test: ["CMD-SHELL", "curl -fso /dev/null http://localhost:8123/manifest.json && netstat -ltn | grep -q ':5678 '"]
+      interval: 2s
+      timeout: 5s
+      retries: 150
