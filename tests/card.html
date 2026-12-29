@@ -1,0 +1,512 @@
+<!doctype html>
+<!-- Tests for the dashboard card and the Cricket page. Open this file in a
+     browser to run them by hand. test_card.py runs them in headless Chrome. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>HA Cricket card tests</title>
+<body>
+<pre id="results">Running</pre>
+<div id="stage"></div>
+<script>
+  // Catch the scorecard's refresh timer, so tests don't have to wait a minute.
+  const timers = new Map();
+  window.setInterval = (callback, delay) => {
+    const id = timers.size + 1;
+    timers.set(id, { callback, delay, running: true });
+    return id;
+  };
+  window.clearInterval = (id) => timers.has(id) && (timers.get(id).running = false);
+</script>
+<script src="../custom_components/ha_cricket/www/ha-cricket-card.js"></script>
+<script>
+const stage = document.getElementById("stage");
+const tests = [];
+const test = (name, run) => tests.push({ name, run });
+const settle = () => new Promise((resolve) => setTimeout(resolve));
+
+const equal = (actual, expected, what = "value") => {
+  const [a, b] = [actual, expected].map((value) => JSON.stringify(value));
+  if (a !== b) throw new Error(`${what}: expected ${b}, got ${a}`);
+};
+const ok = (value, what) => {
+  if (!value) throw new Error(`expected ${what}`);
+};
+const all = (root, selector) => [...root.querySelectorAll(selector)];
+const texts = (root, selector) => all(root, selector).map((node) => node.textContent);
+
+/* ---- Data in the shape the integration sends ---- */
+const team = (name, more = {}) => ({
+  name, abbreviation: name.slice(0, 3), score: null, batting: false, winner: false, logo: null, ...more,
+});
+const match = (id, more = {}) => ({
+  match_id: id,
+  match: "India v Australia",
+  title: "1st Test",
+  competition: "Test League",
+  format: "test",
+  international: true,
+  status: "live",
+  summary: "India lead by 10 runs",
+  start: "2026-12-26T12:00:00+00:00",
+  venue: "Test Ground",
+  url: "https://example.com/match",
+  teams: [team("India", { score: "77/5", batting: true }), team("Australia", { score: "67" })],
+  ...more,
+});
+const many = (count, more) => Array.from({ length: count }, (_, i) => match(`m${i}`, more));
+const list = (matches) => ({ state: String(matches.length), attributes: { matches } });
+
+const batter = (name, more = {}) => ({
+  name, captain: false, how_out: "not out", out: false, on_strike: false,
+  runs: "7", balls: "9", fours: "1", sixes: "0", strike_rate: "77.7", ...more,
+});
+const innings = (number, name, more = {}) => ({
+  number, team: name, score: "10/1", current: false, run_rate: null, extras: null,
+  batting: [batter("Second")], yet_to_bat: [], bowling: [], wickets: [], ...more,
+});
+const scorecard = (more = {}) => ({ innings: [innings(1, "India")], facts: [], squads: [], ...more });
+
+/* A stand-in for Home Assistant. Each command answers from `replies`. */
+const makeHass = (states, replies = {}) => {
+  const hass = {
+    states,
+    entities: {},
+    locale: { language: "en-GB" },
+    calls: [],
+    callWS: async (message) => {
+      hass.calls.push(message);
+      const reply = replies[message.type];
+      const answer = typeof reply === "function" ? await reply(message) : reply;
+      if (answer instanceof Error) throw answer;
+      return answer;
+    },
+  };
+  for (const key of ["live_matches", "upcoming_matches", "recent_results"])
+    hass.entities[`sensor.cricket_${key}`] = {
+      entity_id: `sensor.cricket_${key}`, platform: "ha_cricket", translation_key: key, device_id: "main",
+    };
+  return hass;
+};
+const LIVE = "sensor.cricket_live_matches";
+
+const showCard = (attributes, config = {}, state = "1") => {
+  const card = document.createElement("ha-cricket-card");
+  card.setConfig({ entity: "sensor.x", ...config });
+  card.hass = makeHass({ "sensor.x": { state, attributes } });
+  stage.append(card);
+  return card;
+};
+
+/* ---- Starting up ---- */
+test("waits for Home Assistant before registering", async () => {
+  await settle();
+  ok(!customElements.get("ha-cricket-card"), "no card before Home Assistant has started");
+  customElements.define("home-assistant", class extends HTMLElement {});
+  await settle();
+  ok(customElements.get("ha-cricket-card"), "the card to be registered");
+  ok(customElements.get("ha-cricket-panel"), "the page to be registered");
+  equal(window.customCards.map(({ type }) => type), ["ha-cricket-card"], "card picker");
+});
+
+/* ---- Card ---- */
+test("card needs an entity", () => {
+  const card = document.createElement("ha-cricket-card");
+  let message;
+  try {
+    card.setConfig({});
+  } catch (error) {
+    message = error.message;
+  }
+  equal(message, "Choose a HA Cricket sensor");
+});
+
+test("card suggests a score sensor, then a list, from this integration only", () => {
+  const suggest = (states) => {
+    const hass = { states, entities: {} };
+    for (const id of Object.keys(states))
+      hass.entities[id] = { platform: id.includes("other") ? "other" : "ha_cricket" };
+    return customElements.get("ha-cricket-card").getStubConfig(hass).entity;
+  };
+  const other = { "sensor.other": { attributes: { teams: [] } } };
+  const lists = { ...other, "sensor.runs": { attributes: {} }, "sensor.live": { attributes: { matches: [] } } };
+  equal(suggest(other), "");
+  equal(suggest(lists), "sensor.live");
+  equal(suggest({ ...lists, "sensor.score": { attributes: { teams: [] } } }), "sensor.score");
+});
+
+test("card shows one match", () => {
+  const root = showCard(match("1"), { title: "My team" }).shadowRoot;
+  equal(texts(root, ".title"), ["My team"]);
+  equal(texts(root, ".where"), ["1st Test · Test League"]);
+  equal(texts(root, ".status.live"), ["Live"]);
+  equal(texts(root, ".name"), ["India", "Australia"]);
+  equal(texts(root, ".score"), ["77/5", "67"]);
+  equal(texts(root, ".name.strong"), ["India"], "batting side");
+  equal(texts(root, ".note"), ["India lead by 10 runs"]);
+});
+
+test("card shows when and where a coming match starts", () => {
+  const root = showCard(match("1", { status: "scheduled" })).shadowRoot;
+  ok(root.querySelector(".status").textContent.includes("26 Dec"), "the date in the user's language");
+  equal(texts(root, ".note"), ["Test Ground"]);
+});
+
+test("card names every status", () => {
+  const matches = ["live", "break", "stumps", "finished"].map((status) => match(status, { status }));
+  equal(texts(showCard({ matches }).shadowRoot, ".status"), ["Live", "Break", "Stumps", "Result"]);
+});
+
+test("card limits the list to 5 unless told otherwise", () => {
+  equal(all(showCard({ matches: many(8) }).shadowRoot, ".match").length, 5);
+  equal(all(showCard({ matches: many(8) }, { limit: 2 }).shadowRoot, ".match").length, 2);
+});
+
+test("card explains why it is empty", () => {
+  const empty = (...args) => texts(showCard(...args).shadowRoot, ".empty");
+  equal(empty({ matches: [] }), ["No matches right now."]);
+  equal(empty({}, {}, "unavailable"), ["Scores are unavailable right now."]);
+  equal(empty({}), ["No match to show right now."]);
+  const card = showCard({});
+  card.hass = makeHass({});
+  equal(texts(card.shadowRoot, ".empty"), ["Choose a HA Cricket sensor in the card settings."]);
+  const runs = document.createElement("ha-cricket-card");
+  runs.setConfig({ entity: "sensor.india_runs" });
+  runs.hass = makeHass({ "sensor.india_runs": { state: "77", attributes: {} } });
+  equal(texts(runs.shadowRoot, ".empty"), ["This sensor has no match details. Choose the team's Score sensor."]);
+});
+
+test("card redraws only when its sensor changes", () => {
+  const card = showCard(match("1"));
+  const before = card.shadowRoot.querySelector(".match");
+  const state = card._hass.states["sensor.x"];
+  card.hass = makeHass({ "sensor.x": state, "sensor.unrelated": { state: "1", attributes: {} } });
+  ok(card.shadowRoot.querySelector(".match") === before, "the same element");
+  card.hass = makeHass({ "sensor.x": { state: "2", attributes: match("1", { status: "stumps" }) } });
+  equal(texts(card.shadowRoot, ".status"), ["Stumps"]);
+  card.setConfig({ entity: "sensor.x", title: "New title" });
+  equal(texts(card.shadowRoot, ".title"), ["New title"]);
+});
+
+test("card shows initials when there is no usable logo", () => {
+  const teams = [team("India", { logo: "https://example.com/a.png" }), team("Kent", { logo: "http://example.com/b.png" })];
+  const root = showCard(match("1", { teams })).shadowRoot;
+  equal(all(root, "img").map((img) => img.src), ["https://example.com/a.png"], "logos");
+  equal(texts(root, ".badge"), ["KEN"]);
+  root.querySelector("img").dispatchEvent(new Event("error"));
+  equal(texts(root, ".badge"), ["IND", "KEN"], "initials after the logo failed");
+});
+
+test("text from the data source is never treated as HTML", async () => {
+  const bad = "<img src=x class=injected>";
+  const card = showCard(match("1", { match: bad, title: bad, summary: bad, teams: [team(bad), team("B")] }));
+  card._hass.callWS = async () =>
+    scorecard({ innings: [innings(1, bad, { batting: [batter(bad, { how_out: bad })] })], facts: [{ label: bad, value: bad }] });
+  card.shadowRoot.querySelector(".match").click();
+  await settle();
+  ok(card.shadowRoot.querySelector("dialog details"), "a scorecard");
+  equal(all(card.shadowRoot, ".injected").length, 0, "injected elements");
+});
+
+/* ---- Scorecard ---- */
+/* Browsers send the close event a little later. */
+const closing = async (dialog, action) => {
+  const closed = new Promise((resolve) => dialog.addEventListener("close", resolve));
+  action();
+  await closed;
+};
+
+const openCard = async (reply, more = {}) => {
+  const shown = match("1", more);
+  const hass = makeHass({ [LIVE]: list([shown]) }, { "ha_cricket/match_details": reply });
+  const card = document.createElement("ha-cricket-card");
+  card.setConfig({ entity: LIVE });
+  card.hass = hass;
+  stage.append(card);
+  card.shadowRoot.querySelector(".match").click();
+  await settle();
+  const dialog = card.shadowRoot.querySelector("dialog");
+  return { card, hass, dialog, timer: [...timers.values()].at(-1) };
+};
+
+test("scorecard opens with the mouse and the keyboard", async () => {
+  const { card, hass, dialog } = await openCard(scorecard());
+  ok(dialog.open, "an open dialog");
+  equal(hass.calls, [{ type: "ha_cricket/match_details", match_id: "1" }]);
+  equal(texts(dialog, "h2"), ["India v Australia"]);
+  await closing(dialog, () => dialog.querySelector(".bar button").click());
+  equal(all(card.shadowRoot, "dialog").length, 0, "dialogs after closing");
+  const node = card.shadowRoot.querySelector(".match");
+  const press = (key) => node.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));
+  press("Tab");
+  equal(all(card.shadowRoot, "dialog").length, 0, "dialogs after Tab");
+  for (const key of ["Enter", " "]) {
+    press(key);
+    equal(all(card.shadowRoot, "dialog").length, 1, `dialogs after "${key}"`);
+    // Clicking outside the content closes it.
+    const opened = card.shadowRoot.querySelector("dialog");
+    await closing(opened, () => opened.click());
+    equal(all(card.shadowRoot, "dialog").length, 0, "dialogs after clicking outside");
+  }
+});
+
+test("scorecard shows batting, bowling and the rest", async () => {
+  const item = innings(1, "India", {
+    current: true, extras: "5", run_rate: "5.00", yet_to_bat: ["Third", "Fourth"],
+    batting: [
+      batter("Opener", { out: true, how_out: "b Quick", captain: true, runs: "0" }),
+      batter("Second", { on_strike: true, sixes: null }),
+    ],
+    bowling: [{ name: "Quick", overs: "4", maidens: "1", runs: "9", wickets: "1", economy: "2.25" }],
+    wickets: [{ wicket: 1, runs: 5, overs: 1.2, name: "Opener" }],
+  });
+  const { dialog } = await openCard(scorecard({ innings: [item], facts: [{ label: "Toss", value: "India" }] }));
+  const [batting, bowling] = all(dialog, "table").map((node) => all(node, "tr").slice(1).map((row) => texts(row, "td")));
+  equal(batting, [
+    ["Opener (c)b Quick", "0", "9", "1", "0", "77.7"],
+    ["Second *not out", "7", "9", "1", "", "77.7"],
+  ]);
+  equal(bowling, [["Quick", "4", "1", "9", "1", "2.25"]]);
+  equal(texts(dialog, ".body p"), [
+    "Extras 5 · Run rate 5.00", "Yet to bat: Third, Fourth", "Fall of wickets: 5/1 (Opener, 1.2 ov)",
+  ]);
+  equal(texts(dialog, "dt"), ["Toss", "More"]);
+  equal(dialog.querySelector("a").href, "https://example.com/match");
+});
+
+test("scorecard lists the latest innings first and opens only that one", async () => {
+  const { dialog } = await openCard(
+    scorecard({ innings: [innings(1, "India"), innings(2, "Australia"), innings(3, "India")] })
+  );
+  equal(texts(dialog, "summary span:first-child"), ["India, 2nd innings", "Australia", "India, 1st innings"]);
+  equal(all(dialog, "details").map((node) => node.open), [true, false, false]);
+});
+
+test("scorecard says who did not bat once a match is over", async () => {
+  const item = innings(1, "India", { current: true, yet_to_bat: ["Third"] });
+  const { dialog } = await openCard(scorecard({ innings: [item] }), { status: "finished" });
+  equal(texts(dialog, ".body p"), ["Did not bat: Third"]);
+});
+
+test("scorecard shows squads before a match, and only safe links", async () => {
+  const squads = [{ team: "India", players: ["One", "Two"] }];
+  const { dialog } = await openCard(scorecard({ innings: [], squads }), {
+    status: "scheduled", url: "javascript:alert(1)",
+  });
+  equal(texts(dialog, ".body p"), ["India squad: One, Two"]);
+  equal(all(dialog, "a").length, 0, "links");
+  const started = await openCard(scorecard({ innings: [] }));
+  equal(texts(started.dialog, ".body p"), ["There is no scorecard for this match yet."]);
+});
+
+test("scorecard refreshes during play and keeps what you opened", async () => {
+  let runs = 0;
+  const reply = () => scorecard({ innings: [innings(1, "India"), innings(2, "Australia", { score: `${++runs}/0` })] });
+  const { hass, dialog, timer } = await openCard(reply);
+  equal(timer.delay, 60000);
+  const [latest, first] = all(dialog, "details");
+  latest.open = false;
+  first.open = true;
+  hass.states[LIVE] = list([match("1", { summary: "New summary" })]);
+  timer.callback();
+  await settle();
+  equal(texts(dialog, "summary span:last-child"), ["2/0", "10/1"]);
+  equal(all(dialog, "details").map((node) => node.open), [false, true]);
+  equal(texts(dialog, ".now .note"), ["New summary"]);
+  await closing(dialog, () => dialog.close());
+  equal(timer.running, false, "timer after closing");
+});
+
+test("scorecard stops refreshing at stumps", async () => {
+  const { hass, timer } = await openCard(scorecard(), { status: "stumps" });
+  timer.callback();
+  await settle();
+  equal(hass.calls.length, 1, "requests");
+});
+
+test("scorecard survives a failed refresh but reports a failed start", async () => {
+  let reply = scorecard();
+  const { dialog, timer } = await openCard(() => reply);
+  reply = new Error("Down");
+  timer.callback();
+  await settle();
+  equal(all(dialog, "details").length, 1, "innings still shown");
+  const failed = await openCard(new Error("Down"));
+  equal(texts(failed.dialog, ".body p"), ["The scorecard isn't available right now. Down"]);
+});
+
+/* ---- Cricket page ---- */
+const showPanel = async ({ live = [], upcoming = [], results = [], saved, load, narrow = false } = {}) => {
+  const hass = makeHass(
+    {
+      "sensor.cricket_live_matches": list(live),
+      "sensor.cricket_upcoming_matches": list(upcoming),
+      "sensor.cricket_recent_results": list(results),
+    },
+    { "frontend/get_user_data": load || { value: saved }, "frontend/set_user_data": {} }
+  );
+  const panel = document.createElement("ha-cricket-panel");
+  panel.narrow = narrow;
+  panel.hass = hass;
+  stage.append(panel);
+  await settle();
+  const root = panel.shadowRoot;
+  return {
+    panel, hass, root,
+    box: (key) => root.querySelector(`input[data-key="${key}"]`),
+    button: (key) => root.querySelector(`button[data-key="${key}"]`),
+    shown: () => all(root, "ha-cricket-card").map((card) => all(card.shadowRoot, ".match").length),
+    saved: () => hass.calls.filter(({ type }) => type === "frontend/set_user_data").at(-1)?.value,
+  };
+};
+const MIXED = [match("1"), match("2", { format: "t20" }), match("3", { format: "t20", international: false })];
+
+test("page has a section for each list", async () => {
+  const { root, shown } = await showPanel({ live: many(2), upcoming: many(1), results: many(3) });
+  equal(all(root, "ha-cricket-card").flatMap((card) => texts(card.shadowRoot, ".title")), ["Live", "Upcoming", "Results"]);
+  equal(shown(), [2, 1, 3]);
+});
+
+test("page finds renamed sensors and ignores those of competitions", async () => {
+  const { panel, hass, shown } = await showPanel();
+  const { [LIVE]: entity, ...others } = hass.entities;
+  const next = makeHass({ ...hass.states, "sensor.cup": list(many(4)), "sensor.renamed": list(many(2)) });
+  next.entities = {
+    "sensor.cup": { ...entity, entity_id: "sensor.cup", device_id: "cup" },
+    "sensor.renamed": { ...entity, entity_id: "sensor.renamed" },
+    ...others,
+  };
+  panel.hass = next;
+  equal(shown(), [2, 0, 0]);
+});
+
+test("page waits for sensors", async () => {
+  const panel = document.createElement("ha-cricket-panel");
+  const hass = makeHass({}, { "frontend/get_user_data": {} });
+  hass.entities = {};
+  panel.hass = hass;
+  equal(texts(panel.shadowRoot, "main p"), ["Waiting for cricket scores…"]);
+});
+
+test("page shows 10 matches until you ask for more", async () => {
+  const { root, shown } = await showPanel({ live: many(12), upcoming: many(10) });
+  const [more, other] = all(root, "section > button");
+  equal([more.hidden, other.hidden], [false, true]);
+  equal(more.textContent, "Show all 12");
+  more.click();
+  equal([shown()[0], more.textContent], [12, "Show fewer"]);
+  more.click();
+  equal([shown()[0], more.textContent], [10, "Show all 12"]);
+});
+
+test("filters hide matches and are saved", async () => {
+  const page = await showPanel({ live: MIXED });
+  equal(page.shown()[0], 3);
+  page.box("international.t20").click();
+  equal(page.shown()[0], 2);
+  equal(page.saved().hidden, ["international.t20"]);
+  equal(texts(page.root, ".count"), [" (1 off)"]);
+  ok(page.box("international").indeterminate, "a partly ticked group");
+  // A partly ticked group becomes fully ticked, then fully clear.
+  page.box("international").click();
+  equal(page.saved().hidden, []);
+  page.box("international").click();
+  equal(page.shown()[0], 1);
+  equal(page.box("international").checked, false);
+  [...page.root.querySelectorAll(".options > button")].at(-1).click();
+  equal([page.shown()[0], page.saved().hidden], [3, []], "after Show everything");
+});
+
+test("filters leave matches out before the list is cut short", async () => {
+  const live = [...many(12), ...many(3, { format: "t20" })];
+  const page = await showPanel({ live, saved: { hidden: ["international.test"] } });
+  equal(page.shown()[0], 3);
+  equal(page.root.querySelector("section > button").hidden, true);
+  page.box("international.t20").click();
+  equal(
+    texts(page.root.querySelector("ha-cricket-card").shadowRoot, ".empty"),
+    ["No matches for these filters."]
+  );
+});
+
+test("filters show counts, and Other only when there is one", async () => {
+  const live = [...MIXED, match("4", { format: "other", international: false })];
+  const { root, box } = await showPanel({ live, results: [match("5")] });
+  const count = (key) => box(key).closest("label").lastChild.textContent;
+  equal(["international", "international.test", "domestic", "domestic.t10"].map(count), ["3", "2", "2", "0"]);
+  ok(box("domestic.other"), "Other for domestic matches");
+  ok(!box("international.other"), "no Other for internationals");
+  ok(texts(root, "label").some((text) => text.startsWith("Test (multi-day)")), "a multi-day label");
+});
+
+test("saved filters are used, but never over a newer choice", async () => {
+  const page = await showPanel({ live: MIXED, saved: { hidden: ["domestic.t20"], folded: ["domestic"] } });
+  equal(page.shown()[0], 2);
+  ok(!page.box("domestic.t20"), "a folded group");
+  let answer;
+  const slow = await showPanel({ live: MIXED, load: () => new Promise((resolve) => (answer = resolve)) });
+  slow.box("international.test").click();
+  answer({ value: { hidden: ["domestic.t20"] } });
+  await settle();
+  equal(slow.box("international.test").checked, false);
+  equal(slow.box("domestic.t20").checked, true);
+});
+
+test("page works when filters can't be loaded", async () => {
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    equal((await showPanel({ live: MIXED, load: new Error("Down") })).shown()[0], 3);
+  } finally {
+    console.warn = warn;
+  }
+});
+
+test("filter bar and groups fold, keeping the keyboard focus", async () => {
+  const page = await showPanel({ live: MIXED });
+  page.button("fold.domestic").focus();
+  page.button("fold.domestic").click();
+  ok(!page.box("domestic.t20"), "no formats in a folded group");
+  equal(page.button("fold.domestic").getAttribute("aria-expanded"), "false");
+  equal(page.root.activeElement?.dataset.key, "fold.domestic", "focus");
+  page.button("fold.domestic").click();
+  ok(page.box("domestic.t20"), "formats again");
+  page.button("toggle").click();
+  equal([page.root.querySelector("aside").className, page.saved().open], ["closed", false]);
+});
+
+test("filter bar starts closed on a phone, and is remembered separately", async () => {
+  const page = await showPanel({ live: MIXED, narrow: true });
+  equal(page.root.querySelector("aside").className, "closed");
+  page.button("toggle").click();
+  equal([page.saved().open, page.saved().openNarrow], [true, true]);
+  page.button("toggle").click();
+  page.panel.narrow = false;
+  equal(page.root.querySelector("aside").className, "", "on a wide screen");
+});
+
+/* ---- Run them ---- */
+(async () => {
+  const output = document.getElementById("results");
+  output.textContent = "";
+  // test_card.py reads these lines from the console.
+  const report = (line) => {
+    output.append(`${line}\n`);
+    console.log(`card-test ${line}`);
+  };
+  const timeout = () => new Promise((_, reject) => setTimeout(() => reject(new Error("took too long")), 5000));
+  let failed = 0;
+  for (const { name, run } of tests) {
+    try {
+      await Promise.race([run(), timeout()]);
+      report(`ok ${name}`);
+    } catch (error) {
+      failed += 1;
+      report(`FAIL ${name}: ${error?.message || error}`);
+    }
+    stage.replaceChildren();
+  }
+  report(`done ${tests.length} tests, ${failed} failed`);
+})();
+</script>
+</body>
+</html>

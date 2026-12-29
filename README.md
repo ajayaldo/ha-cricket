@@ -298,6 +298,8 @@ pytest
 ruff check .
 ```
 
+The dashboard card and the Cricket page are tested in headless Chrome, and skipped if you don't have Chrome or Chromium. You can also open `tests/card.html` in any browser to see the results.
+
 ### Where things are
 
 | File in `custom_components/ha_cricket` | Purpose |
